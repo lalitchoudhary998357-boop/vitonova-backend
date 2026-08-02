@@ -63,3 +63,30 @@ export const createMedicine = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// Buy/Claim a medicine
+export const buyMedicine = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { street, city, postalCode, phone } = req.body;
+
+    const medicine = await Medicine.findById(id);
+    if (!medicine) {
+      return res.status(404).json({ message: 'Medicine not found' });
+    }
+
+    if (medicine.status !== 'available') {
+      return res.status(400).json({ message: 'Medicine is no longer available' });
+    }
+
+    medicine.status = 'reserved';
+    medicine.purchasedBy = req.user._id;
+    medicine.shippingAddress = { street, city, postalCode, phone };
+
+    await medicine.save();
+
+    res.json({ message: 'Order placed successfully! It will be delivered to your address.', medicine });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};

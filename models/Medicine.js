@@ -16,7 +16,17 @@ const medicineSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
-  status: { type: String, default: 'available' } // available, reserved, closed
+  status: { type: String, default: 'available' }, // available, reserved, closed
+  purchasedBy: { 
+    type: mongoose.Schema.Types.ObjectId, 
+    ref: 'User'
+  },
+  shippingAddress: {
+    street: String,
+    city: String,
+    postalCode: String,
+    phone: String
+  }
 }, { timestamps: true });
 
 export default mongoose.model('Medicine', medicineSchema);
