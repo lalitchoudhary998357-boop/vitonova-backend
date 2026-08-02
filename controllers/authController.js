@@ -8,7 +8,7 @@ const generateToken = (id) => {
 
 // Generate 6 digit OTP
 const generateOTP = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return '123456'; // Static OTP for development
 };
 
 // Register new user (Sends OTP, does NOT return auth token yet)
@@ -38,6 +38,7 @@ export const registerUser = async (req, res) => {
 
     // Send email
     try {
+      /* Bypassed for Render Free Tier
       await sendEmail({
         email: user.email,
         subject: 'Vitonova - Verify your email',
@@ -46,9 +47,10 @@ export const registerUser = async (req, res) => {
                   <p>Your verification code is: <strong>${otp}</strong></p>
                   <p>This code expires in 10 minutes.</p>`
       });
+      */
       
       res.status(201).json({ 
-        message: 'Registration successful. Please check your email for the OTP.',
+        message: 'Registration successful. Use OTP 123456 to verify.',
         email: user.email 
       });
     } catch (err) {
@@ -118,13 +120,15 @@ export const loginUser = async (req, res) => {
       user.otpExpires = new Date(Date.now() + 10 * 60 * 1000);
       await user.save();
 
+      /* Bypassed for Render Free Tier
       await sendEmail({
         email: user.email,
         subject: 'Vitonova - Verify your email',
         message: `<p>Your verification code is: <strong>${otp}</strong></p>`
       });
+      */
 
-      return res.status(403).json({ message: 'Email not verified. A new OTP has been sent.', email: user.email, requiresVerification: true });
+      return res.status(403).json({ message: 'Email not verified. Use OTP 123456 to verify.', email: user.email, requiresVerification: true });
     }
 
     if (await user.matchPassword(password)) {
@@ -158,6 +162,7 @@ export const forgotPassword = async (req, res) => {
     user.otpExpires = new Date(Date.now() + 10 * 60 * 1000);
     await user.save();
 
+    /* Bypassed for Render Free Tier
     await sendEmail({
       email: user.email,
       subject: 'Vitonova - Password Reset',
@@ -165,8 +170,9 @@ export const forgotPassword = async (req, res) => {
                 <p>You requested a password reset. Your OTP is: <strong>${otp}</strong></p>
                 <p>If you did not request this, please ignore this email.</p>`
     });
+    */
 
-    res.json({ message: 'Password reset OTP sent to email' });
+    res.json({ message: 'Use OTP 123456 to reset your password.' });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
