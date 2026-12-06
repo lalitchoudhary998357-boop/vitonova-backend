@@ -14,7 +14,7 @@ const generateOTP = () => {
   return '123456';
 };
 
-// Register new user
+// Register new user (or re-issue OTP if user exists but is still unverified)
 export const registerUser = async (req, res) => {
   try {
     const { name, email, password, role, licenseNumber } = req.body;
@@ -24,8 +24,8 @@ export const registerUser = async (req, res) => {
       return res.status(400).json({ message: 'Password must be at least 6 characters long' });
     }
 
-    const existing = await query('SELECT id FROM users WHERE email = $1', [normalizedEmail]);
-    if (existing.rows.length > 0) {
+    const existing = await query('SELECT id, is_verified FROM users WHERE email = $1', [normalizedEmail]);
+    if (existing.rows.length > 0 && existing.rows[0].is_verified) {
       return res.status(400).json({ message: 'User already exists' });
     }
 
@@ -36,22 +36,41 @@ export const registerUser = async (req, res) => {
     const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
     const userRole = role === 'store' ? 'store' : 'individual';
 
-    const { rows } = await query(
-      `INSERT INTO users (name, email, password, role, license_number, is_verified, otp, otp_expires, otp_last_sent_at)
-       VALUES ($1, $2, $3, $4, $5, FALSE, $6, $7, NOW())
-       RETURNING id, email`,
-      [
-        name,
-        normalizedEmail,
-        hashedPassword,
-        userRole,
-        userRole === 'store' ? licenseNumber || null : null,
-        otp,
-        otpExpires
-      ]
-    );
-
-    const user = rows[0];
+    let user;
+    if (existing.rows.length > 0) {
+      const { rows } = await query(
+        `UPDATE users
+         SET name = $1, password = $2, role = $3, license_number = $4, otp = $5, otp_expires = $6, otp_last_sent_at = NOW(), updated_at = NOW()
+         WHERE id = $7
+         RETURNING id, email`,
+        [
+          name,
+          hashedPassword,
+          userRole,
+          userRole === 'store' ? licenseNumber || null : null,
+          otp,
+          otpExpires,
+          existing.rows[0].id
+        ]
+      );
+      user = rows[0];
+    } else {
+      const { rows } = await query(
+        `INSERT INTO users (name, email, password, role, license_number, is_verified, otp, otp_expires, otp_last_sent_at)
+         VALUES ($1, $2, $3, $4, $5, FALSE, $6, $7, NOW())
+         RETURNING id, email`,
+        [
+          name,
+          normalizedEmail,
+          hashedPassword,
+          userRole,
+          userRole === 'store' ? licenseNumber || null : null,
+          otp,
+          otpExpires
+        ]
+      );
+      user = rows[0];
+    }
 
     try {
       const emailResult = await sendEmail({
@@ -72,7 +91,7 @@ export const registerUser = async (req, res) => {
       });
     } catch (err) {
       console.error('Email delivery error:', err);
-      res.status(500).json({ message: 'Error sending verification email. Please try Resend OTP.' });
+      res.status(500).json({ message: `Error sending verification email: ${err.message}` });
     }
   } catch (error) {
     res.status(500).json({ message: error.message });
