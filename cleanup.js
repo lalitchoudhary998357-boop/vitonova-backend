@@ -1,13 +1,17 @@
-import mongoose from 'mongoose';
 import dotenv from 'dotenv';
+import { query, pool } from './config/db.js';
+
 dotenv.config();
 
 const deleteUser = async () => {
-  await mongoose.connect(process.env.MONGODB_URI);
-  const db = mongoose.connection.db;
-  await db.collection('users').deleteOne({ email: 'lalitchoudhary998357@gmail.com' });
-  console.log('User deleted successfully');
+  const email = process.argv[2] || 'lalitchoudhary998357@gmail.com';
+  await query('DELETE FROM users WHERE email = $1', [email]);
+  console.log(`Deleted user (if existed): ${email}`);
+  await pool.end();
   process.exit(0);
 };
 
-deleteUser();
+deleteUser().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
