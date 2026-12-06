@@ -10,6 +10,7 @@ const userSchema = new mongoose.Schema({
   isVerified: { type: Boolean, default: false },
   otp: { type: String },
   otpExpires: { type: Date },
+  otpLastSentAt: { type: Date },
   profilePic: { type: String, default: '' },
   phone: { type: String, default: '' },
   bio: { type: String, default: '' }

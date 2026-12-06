@@ -9,8 +9,12 @@ import authRoutes from './routes/authRoutes.js';
 import medicineRoutes from './routes/medicineRoutes.js';
 import profileRoutes from './routes/profileRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
+import notificationRoutes from './routes/notificationRoutes.js';
+import requestRoutes from './routes/requestRoutes.js';
 import Conversation from './models/Conversation.js';
 import Message from './models/Message.js';
+import Notification from './models/Notification.js';
+import User from './models/User.js';
 
 dotenv.config();
 
@@ -20,12 +24,12 @@ const httpServer = createServer(app);
 // Setup Socket.io
 const io = new Server(httpServer, {
   cors: {
-    origin: '*', // Allow all origins for dev
+    origin: '*',
     methods: ['GET', 'POST']
   }
 });
 
-app.set('io', io); // Make io accessible in controllers via req.app.get('io')
+app.set('io', io);
 
 const PORT = process.env.PORT || 5000;
 
@@ -43,6 +47,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/medicines', medicineRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/requests', requestRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -55,22 +61,25 @@ app.use((err, req, res, next) => {
   res.status(500).json({ message: err.message || 'Internal Server Error' });
 });
 
-const userSockets = new Map(); // Map userId to socketId
+const userSockets = new Map();
 
 io.on('connection', (socket) => {
   console.log(`User connected: ${socket.id}`);
-  
+
   socket.on('setup', (userId) => {
-    userSockets.set(userId, socket.id);
-    socket.join(userId);
-    console.log(`User ${userId} joined their personal room`);
+    if (!userId) return;
+    const idStr = String(userId);
+    socket.userId = idStr;
+    userSockets.set(idStr, socket.id);
+    socket.join(idStr);
+    console.log(`User ${idStr} joined their personal room`);
   });
 
   socket.on('sendMessage', async (data) => {
     const { senderId, receiverId, text } = data;
-    
+    if (!senderId || !receiverId || !text?.trim()) return;
+
     try {
-      // Find or create conversation
       let conversation = await Conversation.findOne({
         participants: { $all: [senderId, receiverId] }
       });
@@ -81,39 +90,36 @@ io.on('connection', (socket) => {
         });
       }
 
-      // Create new message
       const newMessage = await Message.create({
         conversationId: conversation._id,
         sender: senderId,
-        text
+        text: text.trim()
       });
 
-      // Update conversation's last message
       conversation.lastMessage = {
-        text,
+        text: text.trim(),
         sender: senderId,
         read: false
       };
       await conversation.save();
 
-      // Emit to receiver if online
-      const receiverSocketId = userSockets.get(receiverId);
-      if (receiverSocketId) {
-        io.to(receiverSocketId).emit('receiveMessage', {
-          ...newMessage._doc,
-          conversationId: conversation._id // Make sure frontend gets it
-        });
-        
-        // Also emit a notification
-        io.to(receiverSocketId).emit('newNotification', {
-          title: 'New Message',
-          message: `You received a new message.`
-        });
-      }
-      
-      // Emit back to sender to confirm
-      socket.emit('messageSent', newMessage);
+      // Emit to receiver room
+      io.to(String(receiverId)).emit('receiveMessage', {
+        ...newMessage._doc,
+        conversationId: conversation._id
+      });
 
+      // Persist & emit notification to receiver
+      const senderUser = await User.findById(senderId).select('name');
+      const notif = await Notification.create({
+        user: receiverId,
+        title: 'New Message',
+        message: `${senderUser?.name || 'Someone'}: ${text.trim().slice(0, 60)}`
+      });
+      io.to(String(receiverId)).emit('newNotification', notif);
+
+      // Confirm back to sender
+      socket.emit('messageSent', newMessage);
     } catch (err) {
       console.error('Socket message error:', err);
     }
@@ -121,8 +127,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     console.log(`User disconnected: ${socket.id}`);
-    // Optional: remove from userSockets map
-    for (let [userId, socketId] of userSockets.entries()) {
+    for (const [userId, socketId] of userSockets.entries()) {
       if (socketId === socket.id) {
         userSockets.delete(userId);
         break;
@@ -131,7 +136,6 @@ io.on('connection', (socket) => {
   });
 });
 
-// Start Server
 httpServer.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
